@@ -4,8 +4,9 @@ from dotenv import load_dotenv
 import os
 from flask import Flask, request, jsonify
 from factorial import bubble_sort, linear_search, binary_search, nested_loops
-from datetime import datetime
 import time
+from flask_httpauth import HTTPBasicAuth
+from werkzeug.security import generate_password_hash, check_password_hash
 
 
 load_dotenv()
@@ -39,15 +40,30 @@ ALGO_MAP = {
 }
 
 app = Flask(__name__)
+auth = HTTPBasicAuth()
+
+credentials = {
+    "Admin": generate_password_hash('admin123', method='pbkdf2:sha256'),
+    "optimusprime": generate_password_hash('Megatron', method='pbkdf2:sha256')
+}
 
 Base.metadata.create_all(engine)
 
 Session = sessionmaker(bind=engine)
 
 
+@auth.verify_password
+def verify_password(username, password):
+    if username in credentials and check_password_hash(credentials.get(username), password):
+        return username
+    return None
+
+
 @app.route('/analysis')
+@auth.login_required
 def retrieve_analysis():
     algo = request.args.get('algo')
+    limit = request.args.get('limit', type=int, default=5)
 
     session = Session()
     try:
@@ -55,7 +71,7 @@ def retrieve_analysis():
         if algo:
             query = query.filter(Analysis.algorithm == algo)
 
-        records = query.order_by(Analysis.id.desc()).limit(50).all()
+        records = query.order_by(Analysis.id.desc()).limit(limit).all()
     finally:
         session.close()
 
