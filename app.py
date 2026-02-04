@@ -1,11 +1,10 @@
-from sqlalchemy import create_engine, Column, String, Integer, Float, DateTime
-from sqlalchemy.orm import sessionmaker, declarative_base
 from dotenv import load_dotenv
 import os
 from flask import Flask, request, jsonify
 from factorial import bubble_sort, linear_search, binary_search, nested_loops
 import time
 from flask_httpauth import HTTPBasicAuth
+from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 
@@ -16,20 +15,19 @@ HOST = os.getenv('DB_HOST')
 PORT = os.getenv('DB_PORT')
 DB = os.getenv('DB_NAME')
 
-Base = declarative_base()
-engine = create_engine(f'mysql+pymysql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DB}')
+db = SQLAlchemy()
 
 
-class Analysis(Base):
+class Analysis(db.Model):
     __tablename__ = 'analysis'
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    algorithm = Column(String(255), nullable=False)
-    items = Column(Integer, nullable=False)
-    steps = Column(Integer, nullable=False)
-    start = Column(Float, nullable=False)
-    end = Column(Float, nullable=False)
-    duration = Column(Float, nullable=False)
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    algorithm = db.Column(db.String(255), nullable=False)
+    items = db.Column(db.Integer, nullable=False)
+    steps = db.Column(db.Integer, nullable=False)
+    start = db.Column(db.Float, nullable=False)
+    end = db.Column(db.Float, nullable=False)
+    duration = db.Column(db.Float, nullable=False)
 
 
 ALGO_MAP = {
@@ -40,16 +38,14 @@ ALGO_MAP = {
 }
 
 app = Flask(__name__)
+app.config["SQLALCHEMY_DATABASE_URI"] = f"mysql+pymysql://{USER}:{PASSWORD}@{HOST}:{PORT}/{DB}"
+db.init_app(app)
+
 auth = HTTPBasicAuth()
 
 credentials = {
-    "Admin": generate_password_hash('admin123', method='pbkdf2:sha256'),
     "optimusprime": generate_password_hash('Megatron', method='pbkdf2:sha256')
 }
-
-Base.metadata.create_all(engine)
-
-Session = sessionmaker(bind=engine)
 
 
 @auth.verify_password
@@ -59,21 +55,21 @@ def verify_password(username, password):
     return None
 
 
+# GET analysis
 @app.route('/analysis')
 @auth.login_required
 def retrieve_analysis():
     algo = request.args.get('algo')
     limit = request.args.get('limit', type=int, default=5)
 
-    session = Session()
     try:
-        query = session.query(Analysis)
+        query = Analysis.query
         if algo:
             query = query.filter(Analysis.algorithm == algo)
 
-        records = query.order_by(Analysis.id.desc()).limit(limit).all()
-    finally:
-        session.close()
+        records = query.order_by(Analysis.id.asc()).limit(limit).all()
+    except Exception as e:
+        return jsonify({f"Error: {e}"})
 
     return jsonify([
         {
@@ -89,7 +85,9 @@ def retrieve_analysis():
     ])
 
 
+# POST analysis
 @app.route('/api/save', methods=['POST'])
+@auth.login_required
 def save_analysis():
     algo = request.args.get('algo', '').lower()
     n = request.args.get('n', type=int, default=1000)
@@ -103,7 +101,6 @@ def save_analysis():
     end = time.perf_counter()
     duration = end - start
 
-    session = Session()
     try:
         record = Analysis(
             algorithm=algo,
@@ -113,12 +110,12 @@ def save_analysis():
             end=end,
             duration=duration
         )
-        session.add(record)
-        session.commit()
+        db.session.add(record)
+        db.session.commit()
 
         record_id = record.id
-    finally:
-        session.close()
+    except Exception as e:
+        return jsonify({f"Error: {e}"})
 
     return jsonify({
         "Status": "Saved",
@@ -128,4 +125,4 @@ def save_analysis():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=3000)
+    app.run(debug=True, port=1111)
